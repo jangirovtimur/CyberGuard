@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+venv/
+.env
+
+# Model binaries — regenerated automatically on first startup
+model/*.pkl
+
+# Dataset — regenerated automatically on first startup
+dataset/phishing_urls.csv
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

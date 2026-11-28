@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Statistics — CyberGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title"><span class="accent">//</span> STATISTICS</h1>
+  <p class="page-sub">Session analysis history and model evaluation charts</p>
+</div>
+
+<!-- ── Summary cards ──────────────────────────────────────────────────────── -->
+<div class="kpi-grid">
+  <div class="kpi-card kpi-card--blue">
+    <div class="kpi-card__icon">⬡</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value">{{ total }}</div>
+      <div class="kpi-card__label">Total Analysed</div>
+    </div>
+  </div>
+  <div class="kpi-card kpi-card--green">
+    <div class="kpi-card__icon">✓</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value">{{ legit }}</div>
+      <div class="kpi-card__label">Legitimate</div>
+    </div>
+  </div>
+  <div class="kpi-card kpi-card--yellow">
+    <div class="kpi-card__icon">⚠</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value">{{ suspicious }}</div>
+      <div class="kpi-card__label">Suspicious</div>
+    </div>
+  </div>
+  <div class="kpi-card kpi-card--red">
+    <div class="kpi-card__icon">✕</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value">{{ phishing }}</div>
+      <div class="kpi-card__label">Phishing</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Charts row ─────────────────────────────────────────────────────────── -->
+<div class="charts-row mt-lg">
+  <div class="card charts-row__item">
+    <div class="card__header"><h2 class="card__title">◎ Session Distribution</h2></div>
+    <div class="card__body">
+      <div class="chart-wrap chart-wrap--sm">
+        <canvas id="sessionPie"></canvas>
+      </div>
+    </div>
+  </div>
+
+  {% if model_loaded and metrics %}
+  <div class="card charts-row__item">
+    <div class="card__header"><h2 class="card__title">◎ Model Metrics</h2></div>
+    <div class="card__body">
+      <div class="chart-wrap chart-wrap--sm">
+        <canvas id="metricsBar"></canvas>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- ── Analysis history table ─────────────────────────────────────────────── -->
+<div class="card mt-lg">
+  <div class="card__header">
+    <h2 class="card__title">◎ Full Analysis History</h2>
+    <span class="card__badge">Session only</span>
+  </div>
+  <div class="card__body">
+    {% if history %}
+    <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>URL</th>
+          <th>Risk Level</th>
+          <th>KNN Votes (Phish / Legit)</th>
+          <th>Timestamp</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in history %}
+        <tr>
+          <td class="mono dim">{{ loop.index }}</td>
+          <td class="url-cell" title="{{ r.url }}">{{ r.url[:70] }}{% if r.url|length > 70 %}…{% endif %}</td>
+          <td><span class="badge badge--{{ r.risk_level }}">{{ r.risk_level | upper }}</span></td>
+          <td class="mono">{{ r.phish_votes }} / {{ r.legit_votes }}</td>
+          <td class="mono dim">{{ r.timestamp }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="empty-state">No URLs have been analysed this session yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* ── Session pie ──────────────────────────────────────────────────────────── */
+const legit      = {{ legit }};
+const suspicious = {{ suspicious }};
+const phishing   = {{ phishing }};
+
+new Chart(document.getElementById('sessionPie'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Legitimate', 'Suspicious', 'Phishing'],
+    datasets: [{
+      data: [legit, suspicious, phishing],
+      backgroundColor: ['rgba(0,255,170,0.7)', 'rgba(255,180,0,0.7)', 'rgba(255,80,80,0.7)'],
+      borderColor:     ['#00ffaa', '#ffb400', '#ff5050'],
+      borderWidth: 2,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: '#a0b0c0' } }
+    }
+  }
+});
+
+{% if model_loaded and metrics %}
+/* ── Model metrics bar ────────────────────────────────────────────────────── */
+new Chart(document.getElementById('metricsBar'), {
+  type: 'bar',
+  data: {
+    labels: ['Accuracy', 'Precision', 'Recall', 'F1-Score'],
+    datasets: [{
+      label: 'Score (%)',
+      data: [
+        +({{ metrics.accuracy }}  * 100).toFixed(2),
+        +({{ metrics.precision }} * 100).toFixed(2),
+        +({{ metrics.recall }}    * 100).toFixed(2),
+        +({{ metrics.f1_score }}  * 100).toFixed(2),
+      ],
+      backgroundColor: [
+        'rgba(0,200,255,0.6)',
+        'rgba(0,255,170,0.6)',
+        'rgba(255,180,0,0.6)',
+        'rgba(170,0,255,0.6)',
+      ],
+      borderColor: ['#00c8ff','#00ffaa','#ffb400','#aa00ff'],
+      borderWidth: 2,
+      borderRadius: 6,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: '#a0b0c0' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+      y: {
+        ticks: { color: '#a0b0c0' },
+        grid:  { color: 'rgba(255,255,255,0.05)' },
+        min: 0, max: 100,
+        title: { display: true, text: 'Score (%)', color: '#a0b0c0' }
+      }
+    }
+  }
+});
+{% endif %}
+</script>
+{% endblock %}
