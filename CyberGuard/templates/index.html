@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — CyberGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">
+    <span class="accent">//</span> DASHBOARD
+  </h1>
+  <p class="page-sub">Real-time session overview &amp; threat intelligence</p>
+</div>
+
+<!-- ── Model warning banner ───────────────────────────────────────────────── -->
+{% if not model_loaded %}
+<div class="alert alert--warn">
+  <span class="alert__icon">⚠</span>
+  <div>
+    <strong>Model not trained yet.</strong>
+    Open a terminal in the project folder and run:<br>
+    <code>python generate_dataset.py</code> then <code>python train_model.py</code>
+  </div>
+</div>
+{% endif %}
+
+<!-- ── KPI cards ──────────────────────────────────────────────────────────── -->
+<div class="kpi-grid">
+  <div class="kpi-card kpi-card--blue">
+    <div class="kpi-card__icon">⬡</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value" id="kpi-total">{{ total }}</div>
+      <div class="kpi-card__label">Total Analysed</div>
+    </div>
+  </div>
+
+  <div class="kpi-card kpi-card--green">
+    <div class="kpi-card__icon">✓</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value" id="kpi-legit">{{ legit }}</div>
+      <div class="kpi-card__label">Legitimate</div>
+    </div>
+  </div>
+
+  <div class="kpi-card kpi-card--yellow">
+    <div class="kpi-card__icon">⚠</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value" id="kpi-suspicious">{{ suspicious }}</div>
+      <div class="kpi-card__label">Suspicious</div>
+    </div>
+  </div>
+
+  <div class="kpi-card kpi-card--red">
+    <div class="kpi-card__icon">✕</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value" id="kpi-phishing">{{ phishing }}</div>
+      <div class="kpi-card__label">Phishing</div>
+    </div>
+  </div>
+
+  <div class="kpi-card kpi-card--cyan">
+    <div class="kpi-card__icon">◈</div>
+    <div class="kpi-card__body">
+      <div class="kpi-card__value">
+        {% if accuracy != 'N/A' %}{{ (accuracy * 100) | round(1) }}%{% else %}N/A{% endif %}
+      </div>
+      <div class="kpi-card__label">Model Accuracy</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Quick scanner ──────────────────────────────────────────────────────── -->
+<div class="card card--glow mt-lg">
+  <div class="card__header">
+    <h2 class="card__title">⚡ Quick Scan</h2>
+    <span class="card__badge">Live</span>
+  </div>
+  <div class="card__body">
+    <div class="scan-row">
+      <input id="quick-url" class="url-input" type="text"
+             placeholder="Enter a URL to analyse…  e.g. https://example.com"
+             autocomplete="off" spellcheck="false" />
+      <button id="quick-btn" class="btn btn--primary" onclick="quickScan()">
+        Analyse
+      </button>
+    </div>
+    <div id="quick-result"></div>
+  </div>
+</div>
+
+<!-- ── Recent history ─────────────────────────────────────────────────────── -->
+<div class="card mt-lg">
+  <div class="card__header">
+    <h2 class="card__title">◎ Recent Analysis</h2>
+    <a href="/statistics" class="card__link">View all →</a>
+  </div>
+  <div class="card__body">
+    {% if recent %}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>URL</th>
+          <th>Risk Level</th>
+          <th>Votes (Phish / Legit)</th>
+          <th>Time</th>
+        </tr>
+      </thead>
+      <tbody id="history-tbody">
+        {% for r in recent %}
+        <tr>
+          <td class="url-cell" title="{{ r.url }}">{{ r.url[:60] }}{% if r.url|length > 60 %}…{% endif %}</td>
+          <td><span class="badge badge--{{ r.risk_level }}">{{ r.risk_level | upper }}</span></td>
+          <td class="mono">{{ r.phish_votes }} / {{ r.legit_votes }}</td>
+          <td class="mono dim">{{ r.timestamp }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty-state">No URLs analysed yet this session. Use the Quick Scan above.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function quickScan() {
+  const input = document.getElementById('quick-url');
+  const btn   = document.getElementById('quick-btn');
+  const result = document.getElementById('quick-result');
+  const url = input.value.trim();
+
+  if (!url) { showInlineError(result, 'Please enter a URL.'); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'Scanning…';
+  result.innerHTML = '<div class="scan-loader"><span class="loader-ring"></span> Analysing…</div>';
+
+  try {
+    const res  = await fetch('/api/analyse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+    const data = await res.json();
+    if (data.error) { showInlineError(result, data.error); return; }
+    result.innerHTML = buildInlineResult(data);
+    refreshKPIs();
+  } catch(e) {
+    showInlineError(result, 'Connection error. Is the server running?');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Analyse';
+  }
+}
+
+function buildInlineResult(d) {
+  const cls = { legitimate: 'green', suspicious: 'yellow', phishing: 'red' };
+  const icon = { legitimate: '✓', suspicious: '⚠', phishing: '✕' };
+  const c = cls[d.risk_level] || 'blue';
+  const i = icon[d.risk_level] || '?';
+  return `
+    <div class="inline-result inline-result--${c}">
+      <span class="inline-result__icon">${i}</span>
+      <div>
+        <strong>${d.risk_level.toUpperCase()}</strong>
+        <span class="dim"> — KNN votes: ${d.phish_votes} phishing / ${d.legit_votes} legitimate out of ${d.total_votes}</span>
+        <div class="mono dim" style="margin-top:4px;font-size:0.78rem;">${d.url}</div>
+      </div>
+      <a href="/scanner" class="btn btn--ghost btn--sm">Full report →</a>
+    </div>`;
+}
+
+async function refreshKPIs() {
+  try {
+    const r = await fetch('/api/stats');
+    const d = await r.json();
+    document.getElementById('kpi-total').textContent     = d.total;
+    document.getElementById('kpi-legit').textContent     = d.legitimate;
+    document.getElementById('kpi-suspicious').textContent = d.suspicious;
+    document.getElementById('kpi-phishing').textContent  = d.phishing;
+  } catch(_) {}
+}
+
+document.getElementById('quick-url').addEventListener('keydown', e => {
+  if (e.key === 'Enter') quickScan();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}ML Model — CyberGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title"><span class="accent">//</span> MACHINE LEARNING</h1>
+  <p class="page-sub">How the KNN model works and what the evaluation results mean</p>
+</div>
+
+<!-- ── Model metrics ──────────────────────────────────────────────────────── -->
+{% if model_loaded and metrics %}
+<div class="card card--glow">
+  <div class="card__header">
+    <h2 class="card__title">◈ Model Evaluation Results</h2>
+    <span class="card__badge">k = {{ metrics.k }}</span>
+  </div>
+  <div class="card__body">
+    <div class="metrics-grid">
+      <div class="metric-box metric-box--cyan">
+        <div class="metric-box__value">{{ (metrics.accuracy * 100) | round(1) }}%</div>
+        <div class="metric-box__label">Accuracy</div>
+        <div class="metric-box__desc">Fraction of all predictions that are correct</div>
+      </div>
+      <div class="metric-box metric-box--green">
+        <div class="metric-box__value">{{ (metrics.precision * 100) | round(1) }}%</div>
+        <div class="metric-box__label">Precision</div>
+        <div class="metric-box__desc">Of URLs predicted legitimate, how many actually are</div>
+      </div>
+      <div class="metric-box metric-box--yellow">
+        <div class="metric-box__value">{{ (metrics.recall * 100) | round(1) }}%</div>
+        <div class="metric-box__label">Recall</div>
+        <div class="metric-box__desc">Of all legitimate URLs, how many were correctly found</div>
+      </div>
+      <div class="metric-box metric-box--blue">
+        <div class="metric-box__value">{{ (metrics.f1_score * 100) | round(1) }}%</div>
+        <div class="metric-box__label">F1-Score</div>
+        <div class="metric-box__desc">Harmonic mean of precision and recall</div>
+      </div>
+    </div>
+
+    <div class="metrics-detail mt-lg">
+      <div class="metrics-detail__col">
+        <h3 class="section-title">Training Details</h3>
+        <table class="info-table">
+          <tr><td>Algorithm</td><td class="mono">K-Nearest Neighbors</td></tr>
+          <tr><td>k value</td><td class="mono">{{ metrics.k }}</td></tr>
+          <tr><td>Training samples</td><td class="mono">{{ metrics.train_size }}</td></tr>
+          <tr><td>Test samples</td><td class="mono">{{ metrics.test_size }}</td></tr>
+          <tr><td>Feature scaling</td><td class="mono">StandardScaler</td></tr>
+          <tr><td>Test split</td><td class="mono">20%</td></tr>
+        </table>
+      </div>
+      <div class="metrics-detail__col">
+        <h3 class="section-title">Confusion Matrix</h3>
+        {% if metrics.confusion_matrix %}
+        <div class="cm-wrap">
+          <table class="confusion-matrix">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Predicted: Phishing</th>
+                <th>Predicted: Legitimate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>Actual: Phishing</th>
+                <td class="cm-cell cm-cell--tp">{{ metrics.confusion_matrix[0][0] }}<br><span class="cm-label">True Negative</span></td>
+                <td class="cm-cell cm-cell--fp">{{ metrics.confusion_matrix[0][1] }}<br><span class="cm-label">False Positive</span></td>
+              </tr>
+              <tr>
+                <th>Actual: Legitimate</th>
+                <td class="cm-cell cm-cell--fn">{{ metrics.confusion_matrix[1][0] }}<br><span class="cm-label">False Negative</span></td>
+                <td class="cm-cell cm-cell--tn">{{ metrics.confusion_matrix[1][1] }}<br><span class="cm-label">True Positive</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── k comparison chart ─────────────────────────────────────────────────── -->
+{% if metrics.k_comparison %}
+<div class="card mt-lg">
+  <div class="card__header">
+    <h2 class="card__title">◎ k-Value Comparison</h2>
+  </div>
+  <div class="card__body">
+    <div class="chart-wrap">
+      <canvas id="kChart"></canvas>
+    </div>
+    <p class="hint mt-sm">
+      Each bar shows the F1-score for a different k.
+      The best k ({{ metrics.k }}) was selected for the production model.
+    </p>
+  </div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="alert alert--warn">
+  <span class="alert__icon">⚠</span>
+  <div>Model not trained yet. Run <code>python generate_dataset.py</code> then <code>python train_model.py</code>.</div>
+</div>
+{% endif %}
+
+<!-- ── Educational content ────────────────────────────────────────────────── -->
+<div class="card mt-lg">
+  <div class="card__header">
+    <h2 class="card__title">📚 How KNN Works</h2>
+  </div>
+  <div class="card__body edu-content">
+
+    <div class="edu-section">
+      <h3>What is Machine Learning?</h3>
+      <p>Machine learning is a method where a computer learns patterns from examples rather than following hand-written rules. Instead of telling the program "if URL contains 'login' then it is phishing", we show it thousands of labelled URLs and let it discover the patterns itself.</p>
+    </div>
+
+    <div class="edu-section">
+      <h3>The K-Nearest Neighbors Algorithm</h3>
+      <p>KNN is one of the simplest and most intuitive ML algorithms. The core idea: <em>"tell me who your neighbors are, and I'll tell you who you are."</em></p>
+      <div class="knn-steps">
+        <div class="knn-step">
+          <div class="knn-step__num">1</div>
+          <div class="knn-step__text">Convert each URL into a list of numbers (features) — length, dot count, keyword count, etc.</div>
+        </div>
+        <div class="knn-step">
+          <div class="knn-step__num">2</div>
+          <div class="knn-step__text">During training, store every example with its label (legitimate or phishing).</div>
+        </div>
+        <div class="knn-step">
+          <div class="knn-step__num">3</div>
+          <div class="knn-step__text">For a new URL, calculate the distance to every stored training example.</div>
+        </div>
+        <div class="knn-step">
+          <div class="knn-step__num">4</div>
+          <div class="knn-step__text">Find the k closest examples (the "neighbors").</div>
+        </div>
+        <div class="knn-step">
+          <div class="knn-step__num">5</div>
+          <div class="knn-step__text">The majority class among those k neighbors wins — that is the prediction.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="edu-section">
+      <h3>Why Feature Scaling?</h3>
+      <p>KNN measures distances. Without scaling, a feature like "URL Length" (values up to 300) would dominate over "HTTPS Present" (values 0 or 1). StandardScaler transforms every feature to have mean ≈ 0 and standard deviation ≈ 1, so all features contribute equally to the distance calculation.</p>
+    </div>
+
+    <div class="edu-section">
+      <h3>What is a Confusion Matrix?</h3>
+      <p>It shows four categories of predictions:</p>
+      <ul>
+        <li><strong>True Positive</strong> — predicted legitimate, actually legitimate ✓</li>
+        <li><strong>True Negative</strong> — predicted phishing, actually phishing ✓</li>
+        <li><strong>False Positive</strong> — predicted legitimate, actually phishing ✗ (missed attack)</li>
+        <li><strong>False Negative</strong> — predicted phishing, actually legitimate ✗ (false alarm)</li>
+      </ul>
+    </div>
+
+    <div class="edu-section">
+      <h3>Important Limitations</h3>
+      <ul>
+        <li>The model only reads URL text — it cannot check the actual page content.</li>
+        <li>HTTPS alone does not mean a site is safe; phishing sites can and do use HTTPS.</li>
+        <li>Novel phishing techniques not in the training data may be missed.</li>
+        <li>Always use multiple layers of security — do not rely on any single tool.</li>
+      </ul>
+    </div>
+
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+{% if metrics and metrics.k_comparison %}
+<script>
+const kData = {{ metrics.k_comparison | tojson }};
+const labels = kData.map(d => 'k=' + d.k);
+const f1vals = kData.map(d => +(d.f1 * 100).toFixed(2));
+const accvals = kData.map(d => +(d.accuracy * 100).toFixed(2));
+
+const bestK = {{ metrics.k }};
+const bgColors = kData.map(d =>
+  d.k === bestK ? 'rgba(0,255,170,0.85)' : 'rgba(0,200,255,0.4)'
+);
+const borderColors = kData.map(d =>
+  d.k === bestK ? '#00ffaa' : '#00c8ff'
+);
+
+new Chart(document.getElementById('kChart'), {
+  type: 'bar',
+  data: {
+    labels,
+    datasets: [
+      {
+        label: 'F1-Score (%)',
+        data: f1vals,
+        backgroundColor: bgColors,
+        borderColor: borderColors,
+        borderWidth: 2,
+        borderRadius: 6,
+      },
+      {
+        label: 'Accuracy (%)',
+        data: accvals,
+        backgroundColor: 'rgba(255,180,0,0.3)',
+        borderColor: '#ffb400',
+        borderWidth: 2,
+        borderRadius: 6,
+        type: 'line',
+        tension: 0.4,
+        pointBackgroundColor: '#ffb400',
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: '#a0b0c0' } },
+      tooltip: { mode: 'index', intersect: false }
+    },
+    scales: {
+      x: { ticks: { color: '#a0b0c0' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+      y: {
+        ticks: { color: '#a0b0c0' },
+        grid:  { color: 'rgba(255,255,255,0.05)' },
+        min: 50, max: 100,
+        title: { display: true, text: 'Score (%)', color: '#a0b0c0' }
+      }
+    }
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

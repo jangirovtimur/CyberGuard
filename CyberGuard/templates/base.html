@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}CyberGuard{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- ── Animated background grid ───────────────────────────────────────── -->
+  <div class="bg-grid"></div>
+  <div class="bg-glow bg-glow--left"></div>
+  <div class="bg-glow bg-glow--right"></div>
+
+  <!-- ── Top navbar ─────────────────────────────────────────────────────── -->
+  <nav class="navbar">
+    <div class="navbar__brand">
+      <span class="navbar__icon">⬡</span>
+      <span class="navbar__name">CYBER<span class="accent">GUARD</span></span>
+    </div>
+
+    <ul class="navbar__links">
+      <li><a href="/"               class="nav-link {% if request.endpoint == 'index'          %}active{% endif %}">Dashboard</a></li>
+      <li><a href="/scanner"        class="nav-link {% if request.endpoint == 'scanner'        %}active{% endif %}">Scanner</a></li>
+      <li><a href="/machine_learning" class="nav-link {% if request.endpoint == 'machine_learning' %}active{% endif %}">ML Model</a></li>
+      <li><a href="/statistics"     class="nav-link {% if request.endpoint == 'statistics'     %}active{% endif %}">Statistics</a></li>
+      <li><a href="/about"          class="nav-link {% if request.endpoint == 'about'          %}active{% endif %}">About</a></li>
+    </ul>
+
+    <div class="navbar__status">
+      {% if model_loaded %}
+        <span class="status-dot status-dot--on"></span><span class="status-text">Model Active</span>
+      {% else %}
+        <span class="status-dot status-dot--off"></span><span class="status-text">No Model</span>
+      {% endif %}
+    </div>
+  </nav>
+
+  <!-- ── Main content ────────────────────────────────────────────────────── -->
+  <main class="main-content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- ── Footer ──────────────────────────────────────────────────────────── -->
+  <footer class="footer">
+    <span>CyberGuard © 2024 — AI Phishing Detection System</span>
+    <span class="footer__sep">|</span>
+    <span>High-School Research Project</span>
+    <span class="footer__sep">|</span>
+    <span>KNN + scikit-learn</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

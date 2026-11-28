@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}URL Scanner — CyberGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title"><span class="accent">//</span> URL SCANNER</h1>
+  <p class="page-sub">Analyse any URL using the trained KNN machine learning model</p>
+</div>
+
+{% if not model_loaded %}
+<div class="alert alert--warn">
+  <span class="alert__icon">⚠</span>
+  <div>
+    <strong>Model not found.</strong>
+    Run <code>python generate_dataset.py</code> then <code>python train_model.py</code> before scanning.
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Input card ──────────────────────────────────────────────────────────── -->
+<div class="card card--glow">
+  <div class="card__header">
+    <h2 class="card__title">⚡ Enter URL</h2>
+  </div>
+  <div class="card__body">
+    <div class="scan-row">
+      <input id="scan-url" class="url-input" type="text"
+             placeholder="https://example.com/path?query=value"
+             autocomplete="off" spellcheck="false" />
+      <button id="scan-btn" class="btn btn--primary btn--lg" onclick="runScan()">
+        <span id="btn-text">⚡ Analyse URL</span>
+      </button>
+    </div>
+    <p class="hint">
+      ℹ The URL is analysed purely as text. CyberGuard never opens or visits the link.
+    </p>
+  </div>
+</div>
+
+<!-- ── Loading state ────────────────────────────────────────────────────────── -->
+<div id="loading-panel" class="card mt-lg" style="display:none;">
+  <div class="card__body center-content">
+    <div class="scan-anim">
+      <div class="scan-ring scan-ring--1"></div>
+      <div class="scan-ring scan-ring--2"></div>
+      <div class="scan-ring scan-ring--3"></div>
+      <div class="scan-ring__icon">⬡</div>
+    </div>
+    <p class="scan-status">Extracting features and running KNN…</p>
+  </div>
+</div>
+
+<!-- ── Result panel ──────────────────────────────────────────────────────────── -->
+<div id="result-panel" style="display:none;">
+
+  <!-- Verdict card -->
+  <div class="card mt-lg" id="verdict-card">
+    <div class="card__header">
+      <h2 class="card__title">◈ Classification Result</h2>
+      <span id="verdict-badge" class="badge badge--lg"></span>
+    </div>
+    <div class="card__body">
+      <div class="verdict-row">
+        <div class="verdict-icon-wrap" id="verdict-icon-wrap">
+          <span id="verdict-icon"></span>
+        </div>
+        <div class="verdict-info">
+          <div class="verdict-label" id="verdict-label"></div>
+          <div class="verdict-url mono dim" id="verdict-url"></div>
+          <div class="verdict-time dim" id="verdict-time"></div>
+        </div>
+      </div>
+
+      <!-- Neighbor vote bar -->
+      <div class="vote-section">
+        <div class="vote-header">
+          <span class="vote-title">KNN Neighbor Votes</span>
+          <span class="vote-note dim">This shows how the k nearest training examples voted — it is not a probability.</span>
+        </div>
+        <div class="vote-bar-wrap">
+          <div class="vote-bar" id="vote-bar">
+            <div class="vote-bar__phish" id="vote-phish-fill"></div>
+            <div class="vote-bar__legit" id="vote-legit-fill"></div>
+          </div>
+          <div class="vote-labels">
+            <span class="vote-label--phish" id="vote-phish-lbl"></span>
+            <span class="vote-label--legit" id="vote-legit-lbl"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="verdict-explanation" id="verdict-explanation"></div>
+    </div>
+  </div>
+
+  <!-- Feature breakdown -->
+  <div class="card mt-lg">
+    <div class="card__header">
+      <h2 class="card__title">◎ Extracted Features</h2>
+      <span class="card__badge">12 features</span>
+    </div>
+    <div class="card__body">
+      <div id="features-grid" class="features-grid"></div>
+    </div>
+  </div>
+
+  <!-- Risk indicators -->
+  <div class="card mt-lg">
+    <div class="card__header">
+      <h2 class="card__title">⚑ Risk Indicators</h2>
+    </div>
+    <div class="card__body">
+      <div id="risk-indicators" class="risk-indicators"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Error panel ───────────────────────────────────────────────────────────── -->
+<div id="error-panel" class="card mt-lg" style="display:none;">
+  <div class="card__body">
+    <div class="alert alert--error">
+      <span class="alert__icon">✕</span>
+      <span id="error-msg"></span>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* ── Risk threshold definitions ──────────────────────────────────────────── */
+const RISK_THRESHOLDS = {
+  url_length:              { warn: 75,   danger: 100  },
+  dot_count:               { warn: 4,    danger: 7    },
+  hyphen_count:            { warn: 2,    danger: 4    },
+  digit_count:             { warn: 5,    danger: 10   },
+  subdomain_count:         { warn: 1,    danger: 3    },
+  special_char_count:      { warn: 2,    danger: 4    },
+  suspicious_word_count:   { warn: 1,    danger: 3    },
+  parameter_count:         { warn: 2,    danger: 5    },
+  hostname_length:         { warn: 20,   danger: 35   },
+};
+
+const FEATURE_IDX = {
+  "URL Length": 0, "Dot Count": 1, "Hyphen Count": 2, "Digit Count": 3,
+  "Subdomain Count": 4, "HTTPS Present": 5, "IP Address Used": 6,
+  "Special Char Count": 7, "Suspicious Word Count": 8, "@ Symbol Present": 9,
+  "Parameter Count": 10, "Hostname Length": 11
+};
+
+async function runScan() {
+  const url = document.getElementById('scan-url').value.trim();
+  if (!url) { showError('Please enter a URL to analyse.'); return; }
+
+  hideAll();
+  document.getElementById('loading-panel').style.display = 'block';
+  document.getElementById('scan-btn').disabled = true;
+  document.getElementById('btn-text').textContent = 'Scanning…';
+
+  try {
+    const res  = await fetch('/api/analyse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+    const data = await res.json();
+    document.getElementById('loading-panel').style.display = 'none';
+    if (data.error) { showError(data.error); return; }
+    renderResult(data);
+  } catch(e) {
+    document.getElementById('loading-panel').style.display = 'none';
+    showError('Could not connect to the server. Make sure app.py is running.');
+  } finally {
+    document.getElementById('scan-btn').disabled = false;
+    document.getElementById('btn-text').textContent = '⚡ Analyse URL';
+  }
+}
+
+function renderResult(d) {
+  const riskCls = { legitimate: 'green', suspicious: 'yellow', phishing: 'red' };
+  const riskIcon = { legitimate: '✓', suspicious: '⚠', phishing: '✕' };
+  const explanations = {
+    legitimate: 'The KNN model found that the majority of its nearest neighbors in the training set are legitimate URLs with similar characteristics. This suggests the URL is probably safe, but no tool can guarantee safety with certainty.',
+    suspicious: 'The KNN votes are split between legitimate and phishing examples. Some characteristics of this URL match phishing patterns. Treat it with caution.',
+    phishing:   'The majority of the KNN neighbors are phishing examples. This URL shows multiple characteristics associated with phishing attacks. Avoid visiting it.',
+  };
+
+  const rl = d.risk_level;
+  const cls = riskCls[rl];
+
+  // Verdict card
+  document.getElementById('verdict-badge').textContent = rl.toUpperCase();
+  document.getElementById('verdict-badge').className = `badge badge--lg badge--${rl}`;
+  document.getElementById('verdict-icon').textContent = riskIcon[rl];
+  document.getElementById('verdict-icon-wrap').className = `verdict-icon-wrap verdict-icon-wrap--${cls}`;
+  document.getElementById('verdict-label').textContent = rl.charAt(0).toUpperCase() + rl.slice(1);
+  document.getElementById('verdict-label').className = `verdict-label verdict-label--${cls}`;
+  document.getElementById('verdict-url').textContent = d.url;
+  document.getElementById('verdict-time').textContent = d.timestamp;
+  document.getElementById('verdict-explanation').textContent = explanations[rl];
+
+  // Vote bar
+  const total = d.total_votes || 1;
+  const phishPct = (d.phish_votes / total * 100).toFixed(1);
+  const legitPct = (d.legit_votes / total * 100).toFixed(1);
+  document.getElementById('vote-phish-fill').style.width = phishPct + '%';
+  document.getElementById('vote-legit-fill').style.width = legitPct + '%';
+  document.getElementById('vote-phish-lbl').textContent = `${d.phish_votes} phishing (${phishPct}%)`;
+  document.getElementById('vote-legit-lbl').textContent = `${d.legit_votes} legitimate (${legitPct}%)`;
+
+  // Features grid
+  const grid = document.getElementById('features-grid');
+  grid.innerHTML = d.features.map(f => {
+    const val = f.value;
+    return `
+      <div class="feature-card">
+        <div class="feature-card__name">${f.name}</div>
+        <div class="feature-card__value">${val}</div>
+        <div class="feature-card__desc">${f.description}</div>
+      </div>`;
+  }).join('');
+
+  // Risk indicators
+  const riDiv = document.getElementById('risk-indicators');
+  const indicators = buildRiskIndicators(d.features);
+  if (indicators.length === 0) {
+    riDiv.innerHTML = '<p class="dim">No significant risk indicators detected in URL structure.</p>';
+  } else {
+    riDiv.innerHTML = indicators.map(ind => `
+      <div class="risk-item risk-item--${ind.level}">
+        <span class="risk-item__icon">${ind.level === 'danger' ? '✕' : '⚠'}</span>
+        <div>
+          <strong>${ind.name}</strong>
+          <span class="dim"> — ${ind.message}</span>
+        </div>
+      </div>`).join('');
+  }
+
+  document.getElementById('result-panel').style.display = 'block';
+}
+
+function buildRiskIndicators(features) {
+  const inds = [];
+  for (const f of features) {
+    const v = f.value;
+    // Binary flags
+    if (f.name === 'IP Address Used'   && v === 1) inds.push({ name: f.name, level: 'danger',  message: 'An IP address is used instead of a domain name.' });
+    if (f.name === '@ Symbol Present'  && v === 1) inds.push({ name: f.name, level: 'danger',  message: "The '@' symbol can hide the real destination." });
+    if (f.name === 'HTTPS Present'     && v === 0) inds.push({ name: f.name, level: 'warn',    message: 'No HTTPS — the connection is not encrypted.' });
+    // Threshold-based
+    if (f.name === 'URL Length'              && v > 100) inds.push({ name: f.name, level: 'danger', message: `${v} characters — unusually long URL.` });
+    else if (f.name === 'URL Length'         && v > 75)  inds.push({ name: f.name, level: 'warn',   message: `${v} characters — longer than typical.` });
+    if (f.name === 'Subdomain Count'         && v >= 3)  inds.push({ name: f.name, level: 'danger', message: `${v} subdomains — excessive nesting.` });
+    else if (f.name === 'Subdomain Count'    && v >= 2)  inds.push({ name: f.name, level: 'warn',   message: `${v} subdomains — slightly unusual.` });
+    if (f.name === 'Suspicious Word Count'   && v >= 3)  inds.push({ name: f.name, level: 'danger', message: `${v} phishing keywords found.` });
+    else if (f.name === 'Suspicious Word Count' && v >= 1) inds.push({ name: f.name, level: 'warn', message: `${v} suspicious keyword(s) found.` });
+    if (f.name === 'Hyphen Count'            && v >= 4)  inds.push({ name: f.name, level: 'warn',   message: `${v} hyphens — often used to mimic legitimate domains.` });
+    if (f.name === 'Special Char Count'      && v >= 2)  inds.push({ name: f.name, level: 'warn',   message: `${v} unusual special characters.` });
+  }
+  return inds;
+}
+
+function hideAll() {
+  ['result-panel','error-panel','loading-panel'].forEach(id => {
+    document.getElementById(id).style.display = 'none';
+  });
+}
+
+function showError(msg) {
+  document.getElementById('error-msg').textContent = msg;
+  document.getElementById('error-panel').style.display = 'block';
+}
+
+document.getElementById('scan-url').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runScan();
+});
+</script>
+{% endblock %}
